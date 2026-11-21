@@ -4,19 +4,19 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-// [A4 + A5] Resource operations and server responses
-//This class does the file actions (GET, POST, PUT, DELETE) and builds the server's response.
+// [A4 + A5] Resource handling and server responses
+// This class is for the file actions (GET, POST, PUT, DELETE) and building the server's reply.
 
 public class ResourceHandler {
 
-    // Builds the reply with no Content-Type (used by all the other responses).
+    // This is the shortcut for replies like errors, POST, PUT, DELETE which don't need a Content-Type, and it automatically passes null as the type to the full version of buildResponse below.
     static byte[] buildResponse(int code, String reason, String version, byte[] body)
     {
         return buildResponse(code, reason, version, body, null);
     }
 
-    // Builds the reply: status line, headers, an empty line, then the body.
-    // Adds a Content-Type line only if one is given.
+    // Makes the reply which the client will get back: status line, headers, an empty line, then the body.
+    // Adds a Content-Type line only when a type is given (only GET gives one).
     static byte[] buildResponse(int code, String reason, String version, byte[] body, String contentType)
     {
         String head = version + " " + code + " " + reason + "\r\n";
@@ -31,11 +31,11 @@ public class ResourceHandler {
         return out.toByteArray();
     }
 
-    // The folder where all files are stored.
+    // The full address of the server_data folder where all files are stored.
     static final Path BASE = Paths.get("server_data").toAbsolutePath().normalize();
 
-    // Turns the request path into a real file path.
-    // Returns null if the path tries to go outside server_data or points to a folder.
+    // Changes the path from the client's request into the real file location in server_data.
+    // Returns null if the path doesn't start with '/', requests a file which is not inside the server_data folder or a folder instead of a file.
     static Path safePath(String requestPath) {
         if (!requestPath.startsWith("/")) return null;
 
@@ -47,14 +47,14 @@ public class ResourceHandler {
         return p;
     }
 
-    // Main method. Checks the method, does the file action, and returns the reply.
-    // synchronized: only one thread can change files at a time.
+    // This is the main method which every request must come through, and it checks the method, does the file action, and returns the reply.
+    // The handle method is synchronized so that two threads cannot change the same file at the same time.
     static synchronized byte[] handle(String method, String path, String version, byte[] body) {
         try {
             Path file = safePath(path);
             if (file == null) return buildResponse(400, "Bad Request", version, new byte[0]);
 
-            // GET: read the file and send its content
+            // GET: read the file and send its content back (reply 404 which means "Not Found" if the file does not exist).
             if (method.equals("GET")) {
                 if (!Files.exists(file)) return buildResponse(404, "Not Found", version, new byte[0]);
                 byte[] content = Files.readAllBytes(file);
@@ -62,7 +62,7 @@ public class ResourceHandler {
                 return buildResponse(200, "OK", version, content, type);
             }
 
-            // POST: create a new file (409 if it already exists)
+            // POST: create a new file with the client's content (reply 409 which means "Conflict" if the file already exists).
             if (method.equals("POST")) {
                 if (Files.exists(file)) return buildResponse(409, "Conflict", version, new byte[0]);
                 Files.createDirectories(file.getParent());
@@ -70,14 +70,14 @@ public class ResourceHandler {
                 return buildResponse(201, "Created", version, new byte[0]);
             }
 
-            // PUT: replace the file's content (404 if it doesn't exist)
+            // PUT: replace the file's content with the new one (reply 404 which means "Not Found" if the file does not exist).
             if (method.equals("PUT")) {
                 if (!Files.exists(file)) return buildResponse(404, "Not Found", version, new byte[0]);
                 Files.write(file, body);
                 return buildResponse(204, "No Content", version, new byte[0]);
             }
 
-            // DELETE: remove the file
+            // DELETE: remove the file (reply 404 which means "Not Found" if the file does not exist).
             if (method.equals("DELETE")) {
                 if (!Files.exists(file)) return buildResponse(404, "Not Found", version, new byte[0]);
                 Files.delete(file);
